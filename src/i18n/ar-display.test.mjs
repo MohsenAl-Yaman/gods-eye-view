@@ -25,12 +25,11 @@ import {
   formatScaleRange,
 } from '../ui/unitLabels.js';
 
-test('Arabic resolves from URL, saved preference and browser language', () => {
+test('Arabic resolves from URL and saved preference, and is the default', () => {
   assert.equal(
     resolveLocale({
       location: { search: '?lang=ar-EG' },
       storage: { getItem: () => 'en' },
-      languages: ['en'],
     }),
     'ar',
   );
@@ -40,15 +39,15 @@ test('Arabic resolves from URL, saved preference and browser language', () => {
       storage: {
         getItem: (key) => (key === LOCALE_STORAGE_KEY ? 'ar' : null),
       },
-      languages: ['en'],
     }),
     'ar',
   );
+  // No query, no stored choice: the browser's languages are not consulted,
+  // so even an English browser opens in Arabic.
   assert.equal(
     resolveLocale({
       location: { search: '' },
       storage: { getItem: () => null },
-      languages: ['ar-SA', 'en'],
     }),
     'ar',
   );

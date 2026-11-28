@@ -1,5 +1,5 @@
-// Which locale the page runs in: ?lang= → stored choice → browser languages →
-// Arabic, this deployment's default. Only shipped locales are ever selected.
+// Which locale the page runs in: ?lang= → stored choice → Arabic,
+// this deployment's default. Only shipped locales are ever selected.
 
 /** Durable preference key. Matches the repo convention gev:<name>:v1. */
 export const LOCALE_STORAGE_KEY = 'gev:locale:v1';
@@ -9,9 +9,10 @@ export const DEFAULT_LOCALE = 'en';
 
 /**
  * This deployment's default language: Arabic. resolveLocale falls back to it
- * when neither ?lang=, a stored choice nor a browser language selects a
- * shipped locale, so the site opens in Arabic unless the visitor chose
- * otherwise (the picker stores the choice; ?lang= still overrides).
+ * when neither ?lang= nor a stored choice selects a shipped locale, so the
+ * site opens in Arabic unless the visitor chose otherwise (the picker
+ * stores the choice; ?lang= still overrides). The visitor's browser
+ * language is deliberately not consulted: this deployment is Arabic-first.
  */
 export const SITE_DEFAULT_LOCALE = 'ar';
 
@@ -129,16 +130,11 @@ export function writeStoredLocale(locale, storage) {
 export function resolveLocale({
   location = globalThis.location,
   storage,
-  languages = globalThis.navigator?.languages,
 } = {}) {
   const fromQuery = queryLocale(location);
   if (fromQuery) return fromQuery;
   const stored = readStoredLocale(storage);
   if (stored) return stored;
-  for (const candidate of Array.isArray(languages) ? languages : []) {
-    const normalized = normalizeLocale(candidate);
-    if (normalized) return normalized;
-  }
   return SITE_DEFAULT_LOCALE;
 }
 

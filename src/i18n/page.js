@@ -53,7 +53,7 @@ export const START_LOCALE_TIMEOUT_MS = 10000;
 
 /**
  * Start the page in its language: `?lang=`, then the stored choice, then the
- * browser's languages, then the site default (Arabic). Await it before any view renders, so
+ * site default (Arabic). Await it before any view renders, so
  * every lookup and `<html lang>`/`<html dir>` agree from the first frame: it
  * loads that language's catalog, then applies it and translates the page's
  * static `data-i18n` markup (a loading screen). A catalog that fails to load,
@@ -61,8 +61,8 @@ export const START_LOCALE_TIMEOUT_MS = 10000;
  * waiting under `<html data-locale-pending>` (hidden by the page's
  * stylesheet) shows once the language applies.
  * @param {Document} [doc]
- * @param {Parameters<typeof resolveLocale>[0]} [inputs] Location, storage
- *   and languages, for tests.
+ * @param {Parameters<typeof resolveLocale>[0]} [inputs] Location and storage,
+ *   for tests.
  * @param {{timeoutMs?: number}} [options]
  * @returns {Promise<string>} The active locale.
  */

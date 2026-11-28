@@ -76,42 +76,24 @@ test('normalizeLocale folds regional variants and rejects unshipped tags', () =>
   assert.equal(normalizeLocale(undefined), null);
 });
 
-test('resolveLocale: ?lang= wins, then the stored choice, then browser languages, then Arabic (the site default)', () => {
+test('resolveLocale: ?lang= wins, then the stored choice, then Arabic (the site default)', () => {
   const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: 'ru' });
   assert.equal(
-    resolveLocale({
-      location: { search: '?lang=en' },
-      storage,
-      languages: ['ru'],
-    }),
+    resolveLocale({ location: { search: '?lang=en' }, storage }),
     'en',
   );
-  assert.equal(
-    resolveLocale({ location: { search: '' }, storage, languages: ['en'] }),
-    'ru',
-  );
+  assert.equal(resolveLocale({ location: { search: '' }, storage }), 'ru');
+  // The browser's languages are deliberately not consulted: this deployment
+  // is Arabic-first, so even an English browser opens in Arabic.
   assert.equal(
     resolveLocale({
       location: { search: '?lang=xx' },
       storage: memoryStorage(),
-      languages: ['ko-KR', 'ru-RU'],
     }),
-    'ru',
+    'ar',
   );
   assert.equal(
-    resolveLocale({
-      location: { search: '' },
-      storage: memoryStorage(),
-      languages: ['de-DE', 'ru-RU'],
-    }),
-    'de',
-  );
-  assert.equal(
-    resolveLocale({
-      location: { search: '' },
-      storage: memoryStorage(),
-      languages: ['ko'],
-    }),
+    resolveLocale({ location: { search: '' }, storage: memoryStorage() }),
     'ar',
   );
 });
