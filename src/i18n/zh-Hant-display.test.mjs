@@ -12,12 +12,11 @@ import { formatCockpitDistance } from '../ui/cockpitPresentation.js';
 import { READOUT_WORDS } from '../layers/recentImagery/display.js';
 import { cctvSourceStatusLabel } from '../ui/cctvFrames.js';
 
-test('Traditional Chinese resolves from URL, saved preference and browser language', () => {
+test('Traditional Chinese resolves from URL and saved preference, then Arabic (the site default)', () => {
   assert.equal(
     resolveLocale({
       location: { search: '?lang=zh-TW' },
       storage: { getItem: () => 'en' },
-      languages: ['en'],
     }),
     'zh-Hant',
   );
@@ -27,17 +26,17 @@ test('Traditional Chinese resolves from URL, saved preference and browser langua
       storage: {
         getItem: (key) => (key === LOCALE_STORAGE_KEY ? 'zh-TW' : null),
       },
-      languages: ['en'],
     }),
     'zh-Hant',
   );
+  // No query, no stored choice: the browser's languages are not consulted,
+  // so even a Traditional Chinese browser opens in Arabic, the site default.
   assert.equal(
     resolveLocale({
       location: { search: '' },
       storage: { getItem: () => null },
-      languages: ['zh-Hant', 'en'],
     }),
-    'zh-Hant',
+    'ar',
   );
 });
 

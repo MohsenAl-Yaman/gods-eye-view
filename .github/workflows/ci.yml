@@ -103,8 +103,12 @@ jobs:
           cat preview.log
           exit 1
 
+      # The gate asserts English UI strings (the street-level status reads
+      # 'ON'), and the site now defaults to Arabic, so pin the gate to
+      # English with ?lang=en; it tests street-level behaviour, not the
+      # default locale.
       - name: Street Level gate with Mapillary fixtures
-        run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
+        run: npm run qa:street-level:fixtures -- --strict --url "http://localhost:4173/?lang=en"
 
       - name: The whole application on the stub renderer, with no Cesium loaded
         run: |
