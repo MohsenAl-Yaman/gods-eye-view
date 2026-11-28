@@ -35,8 +35,12 @@ let _openskyCacheMeta = null;
 let _openskyCacheSourceEpochMs = null;
 /** TTL for the OpenSky response cache (ms). */
 const OPENSKY_CACHE_MS = 9000;
-/** Per-attempt limit for the global snapshot; it normally arrives in ~1.5 s. */
-const OPENSKY_ATTEMPT_TIMEOUT_MS = 10_000;
+/**
+ * Per-attempt limit for the global snapshot; it normally arrives in ~1.5 s.
+ * Two attempts, then the regional fallback: a hung upstream costs ~10 s
+ * before the fallback is tried, not ~20 s.
+ */
+const OPENSKY_ATTEMPT_TIMEOUT_MS = 5_000;
 const OPENSKY_STATES_URL =
   'https://opensky-network.org/api/states/all?extended=1';
 /** states/all?extended=1 measures ~0.8 MB anonymously; bounded, not budgeted. */
@@ -164,6 +168,15 @@ const ADSBLOL_POINT_CACHE_MS = 12000;
 const ADSBLOL_POINT_CACHE_MAX = 80;
 const ADSBLOL_POINT_RADIUS_NM = 250;
 const ADSBLOL_POINT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** Second regional source: opendata.adsb.fi, same readsb schema, no key. */
+const _adsbFiPointCache = new Map();
+/** Per-anchor single-flight map for concurrent opendata.adsb.fi requests. */
+const _adsbFiPointInFlight = new Map();
+const ADSBFI_POINT_CACHE_MS = 12000;
+const ADSBFI_POINT_CACHE_MAX = 80;
+const ADSBFI_POINT_RADIUS_NM = 250;
+const ADSBFI_POINT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const ADSBFI_POINT_TIMEOUT_MS = 10000;
 // A 200 response can still contain an old OpenSky snapshot. Past this point
 // the viewport-scoped adsb.lol source is more honest and keeps local motion
 // current instead of coasting a stale worldwide frame indefinitely.
@@ -439,7 +452,11 @@ async function fetchAdsbLolPointFallback(req) {
 
 async function serveAdsbLolPointFallback(req, res, requestedMode, reason) {
   const fallback = await fetchAdsbLolPointFallback(req);
-  if (!fallback) return false;
+  if (!fallback) {
+    // adsb.lol had nothing to serve, not even a stale cache: try the second
+    // regional source (opendata.adsb.fi) before giving up.
+    return serveAdsbFiPointFallback(req, res, requestedMode, reason);
+  }
   const encoded = encodedBody(req, fallback.body, fallback.gzip);
   res.writeHead(200, {
     ...buildOpenSkyHeaders({
@@ -450,6 +467,109 @@ async function serveAdsbLolPointFallback(req, res, requestedMode, reason) {
     }),
     'X-Flight-Source': 'adsb.lol',
     'X-Flight-Coverage': `${ADSBLOL_POINT_RADIUS_NM}nm regional fallback`,
+    'X-Flight-Count': String(fallback.count),
+    ...encoded.headers,
+  });
+  res.end(encoded.body);
+  return true;
+}
+
+/**
+ * Fetch the opendata.adsb.fi point snapshot for the request anchor: the same
+ * readsb rows as adsb.lol, answered under `aircraft` instead of `ac`.
+ * Returns the cached record, or null when no fetch, stale cache, or anchor.
+ * @param {object} req HTTP request.
+ * @returns {Promise<object|null>}
+ */
+async function fetchAdsbFiPointFallback(req) {
+  const anchor = adsbLolFallbackAnchor(req);
+  if (!anchor) return null;
+  const roundedLat = Math.round(anchor.latitude * 4) / 4;
+  const roundedLon = Math.round(anchor.longitude * 4) / 4;
+  const cacheKey = `${roundedLat.toFixed(2)},${roundedLon.toFixed(2)}`;
+  const cached = _adsbFiPointCache.get(cacheKey);
+  const now = Date.now();
+  if (cached && now - cached.cachedAt < ADSBFI_POINT_CACHE_MS) {
+    return { ...cached, cacheStatus: 'HIT' };
+  }
+
+  const request = coalesceProxyRequest(
+    _adsbFiPointInFlight,
+    cacheKey,
+    async () => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(
+        () => controller.abort(),
+        ADSBFI_POINT_TIMEOUT_MS,
+      );
+      try {
+        const upstream = await fetch(
+          `https://opendata.adsb.fi/api/v2/lat/${roundedLat}/lon/${roundedLon}/dist/${ADSBFI_POINT_RADIUS_NM}`,
+          {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'gods-eye-view-adsbfi-regional-fallback/1.0',
+            },
+            signal: controller.signal,
+          },
+        );
+        if (!upstream.ok) throw new Error(`upstream HTTP ${upstream.status}`);
+        const payload = await readResponseJsonCapped(
+          upstream,
+          ADSBFI_POINT_MAX_RESPONSE_BYTES,
+        );
+        const normalized = normalizeAdsbLolPointResponse(payload);
+        const body = JSON.stringify(normalized);
+        const record = {
+          body,
+          gzip: await gzipBody(body),
+          cachedAt: Date.now(),
+          count: normalized.states.length,
+        };
+        _adsbFiPointCache.delete(cacheKey);
+        _adsbFiPointCache.set(cacheKey, record);
+        while (_adsbFiPointCache.size > ADSBFI_POINT_CACHE_MAX) {
+          _adsbFiPointCache.delete(_adsbFiPointCache.keys().next().value);
+        }
+        return record;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    },
+  );
+  try {
+    const record = await request.promise;
+    return { ...record, cacheStatus: request.shared ? 'INFLIGHT' : 'MISS' };
+  } catch (error) {
+    if (!request.shared && error?.name !== 'AbortError') {
+      console.warn('[adsb.fi Flights Fallback]', error?.message || error);
+    }
+    return cached ? { ...cached, cacheStatus: 'STALE' } : null;
+  }
+}
+
+/**
+ * Serve the opendata.adsb.fi point snapshot for the request anchor.
+ * Returns true when a response was sent, false when it had nothing to serve.
+ * @param {object} req HTTP request.
+ * @param {object} res HTTP response.
+ * @param {string} requestedMode Mode requested by the client, if any.
+ * @param {string} reason Why the regional fallback was selected.
+ * @returns {Promise<boolean>}
+ */
+async function serveAdsbFiPointFallback(req, res, requestedMode, reason) {
+  const fallback = await fetchAdsbFiPointFallback(req);
+  if (!fallback) return false;
+  const encoded = encodedBody(req, fallback.body, fallback.gzip);
+  res.writeHead(200, {
+    ...buildOpenSkyHeaders({
+      cacheStatus: fallback.cacheStatus,
+      requestedMode,
+      usedMode: 'adsbfi-regional',
+      reason,
+    }),
+    'X-Flight-Source': 'adsb.fi',
+    'X-Flight-Coverage': `${ADSBFI_POINT_RADIUS_NM}nm regional fallback`,
     'X-Flight-Count': String(fallback.count),
     ...encoded.headers,
   });
@@ -522,7 +642,8 @@ function cachedOpenSkyCount() {
  *
  * Successful responses are cached for OPENSKY_CACHE_MS (~9 s). On
  * upstream failure the proxy serves a stale cached response if available, or
- * a bounded 250 nm adsb.lol point snapshot around the current view anchor.
+ * a bounded 250 nm adsb.lol / opendata.adsb.fi point snapshot around the
+ * current view anchor.
  *
  * @returns {import('vite').Plugin}
  */

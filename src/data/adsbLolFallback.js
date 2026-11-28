@@ -95,9 +95,11 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
 }
 
 /**
- * Normalize an adsb.lol point response to an OpenSky-compatible response.
+ * Normalize an adsb.lol v2 or opendata.adsb.fi v2 point response to an
+ * OpenSky-compatible response. Both answer the same readsb rows — adsb.lol
+ * under `ac`, opendata.adsb.fi under `aircraft` — and normalize identically.
  * Invalid rows and positionless contacts are intentionally excluded.
- * @param {object} payload adsb.lol v2 response.
+ * @param {object} payload adsb.lol / adsb.fi v2 response.
  * @returns {{time:number,states:Array[],emergencyByIcao?:object,typeByIcao?:object}}
  */
 export function normalizeAdsbLolPointResponse(payload) {
@@ -108,7 +110,11 @@ export function normalizeAdsbLolPointResponse(payload) {
       : Math.floor(
           responseNow > 10_000_000_000 ? responseNow / 1000 : responseNow,
         );
-  const aircraft = Array.isArray(payload?.ac) ? payload.ac : [];
+  const aircraft = Array.isArray(payload?.ac)
+    ? payload.ac
+    : Array.isArray(payload?.aircraft)
+      ? payload.aircraft
+      : [];
   const states = [];
   // Keep the OpenSky vectors unchanged. The regional fallback's extra readsb
   // status and type travel alongside them, keyed only to admitted aircraft.

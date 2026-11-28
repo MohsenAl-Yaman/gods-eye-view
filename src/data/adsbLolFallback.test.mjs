@@ -6,20 +6,23 @@ import {
 } from './adsbLolFallback.js';
 
 test('normalizes adsb.lol units into an OpenSky-compatible state vector', () => {
-  const state = normalizeAdsbLolAircraftState({
-    hex: 'A1B2C3',
-    flight: 'UAL123 ',
-    lat: 30,
-    lon: -97,
-    alt_baro: 10000,
-    alt_geom: 10200,
-    gs: 200,
-    track: 90,
-    baro_rate: 600,
-    seen_pos: 2,
-    seen: 1,
-    category: 'A3',
-  }, 1000);
+  const state = normalizeAdsbLolAircraftState(
+    {
+      hex: 'A1B2C3',
+      flight: 'UAL123 ',
+      lat: 30,
+      lon: -97,
+      alt_baro: 10000,
+      alt_geom: 10200,
+      gs: 200,
+      track: 90,
+      baro_rate: 600,
+      seen_pos: 2,
+      seen: 1,
+      category: 'A3',
+    },
+    1000,
+  );
 
   assert.equal(state[0], 'a1b2c3');
   assert.equal(state[1], 'UAL123');
@@ -60,6 +63,38 @@ test('an aircraft with no track takes its true heading, never its magnetic one',
   assert.equal(at({ true_heading: 244.69 }), 244.69, 'true heading');
   assert.equal(at({ mag_heading: 278.44 }), null, 'not magnetic');
   assert.equal(at({}), null, 'none');
+});
+
+test('an opendata.adsb.fi point response normalizes the same way (rows under aircraft)', () => {
+  const normalized = normalizeAdsbLolPointResponse({
+    now: 1795848724.001,
+    aircraft: [
+      {
+        hex: '896727',
+        r: 'A6-AOA',
+        t: 'A320',
+        lat: 27.044312,
+        lon: 49.346337,
+        alt_baro: 36000,
+        alt_geom: 37500,
+        gs: 410.2,
+        track: 299.5,
+        true_heading: 295.83,
+        squawk: '1760',
+        category: 'A3',
+        seen_pos: 1.712,
+        seen: 2,
+      },
+      { hex: 'BAD000', lat: null, lon: 49 },
+    ],
+  });
+
+  assert.equal(normalized.time, 1795848724);
+  assert.equal(normalized.states.length, 1);
+  assert.equal(normalized.states[0][0], '896727');
+  assert.equal(normalized.states[0][1], 'A6-AOA');
+  assert.equal(normalized.states[0][6], 27.044312);
+  assert.deepEqual(normalized.typeByIcao, { 896727: 'A320' });
 });
 
 test('the point response sends each admitted aircraft type alongside the vectors', () => {
