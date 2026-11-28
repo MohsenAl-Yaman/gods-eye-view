@@ -1,0 +1,47 @@
+name: Railway production image
+
+# Builds the prebuilt production image Railway runs (vite preview over the
+# production bundle, with a baked CelesTrak TLE cache). The image cannot be
+# built inside the 1 GB Railway container — `vite build` OOMs there — so it
+# is built here on a free GitHub runner (7 GB RAM) and pushed to ghcr.io.
+#
+# Railway still needs a one-time dashboard change to USE this image: the
+# service currently builds from the repo's Dockerfile (Vite dev server). Point
+# it at ghcr.io/<owner>/gods-eye-view:latest instead, and remove the
+# NODE_OPTIONS=--max-old-space-size=4096 service variable (a heap cap larger
+# than the container). Until then, pushing here only publishes the image.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    name: Build and push
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Build and push the production image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/${owner}/${{ github.event.repository.name }}"
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -f Dockerfile.prod \
+            -t "${image}:latest" \
+            -t "${image}:${{ github.sha }}" \
+            .
+          docker push "${image}:latest"
+          docker push "${image}:${{ github.sha }}"

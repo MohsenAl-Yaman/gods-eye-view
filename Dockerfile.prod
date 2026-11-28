@@ -1,0 +1,65 @@
+# syntax=docker/dockerfile:1
+#
+# Prebuilt production image for Railway (see .github/workflows/railway-image.yml).
+#
+# The repo's own Dockerfile runs the Vite dev server, which transforms 1,408 JS
+# files on demand and wedges the 1 GB Railway container (start -> serve briefly
+# -> hang -> restart loop). This image builds the production bundle in a
+# GitHub Actions runner (7 GB RAM) and runs `vite preview` over it: no build
+# and no dev server inside the container. The API proxies attach to vite
+# preview the same way as to the dev server (configurePreviewServer), which
+# Render's production deployment already proves in production.
+#
+# Build: docker build -f Dockerfile.prod -t gods-eye-view-prod .
+# Run:   docker run --rm -p 4173:4173 -e GEV_ALLOWED_HOSTS=<host> gods-eye-view-prod
+# Same Node as CI and the repo Dockerfile (package.json engines), pinned by digest.
+FROM node:24.22.2-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS build
+
+# Puppeteer is only used by the QA scripts; skip its ~150MB Chromium download.
+ENV PUPPETEER_SKIP_DOWNLOAD=1
+
+WORKDIR /app
+# git is installed for the build only: `npm test` builds fixtures with
+# `git init`, and a build step may shell out to git. The runtime stage drops it.
+RUN apt-get update   && apt-get install -y --no-install-recommends git   && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+# 54 s locally; dist is ~96 MB. Cannot run inside the 1 GB Railway container.
+RUN npm run build
+
+# Bake the satellite cache so the first request after deploy serves from disk
+# instead of waiting on CelesTrak (see scripts/bake-celestrak-cache.mjs). A
+# failed bake must not fail the image: the proxy serves live data without it.
+RUN node scripts/bake-celestrak-cache.mjs || echo "[bake] CelesTrak bake failed; continuing without a baked cache."
+
+FROM node:24.22.2-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS runtime
+
+# Never run as root. The image's own user is `node` (1000).
+WORKDIR /app
+RUN chown node:node /app
+USER node
+
+# The whole app from the build stage: prebuilt dist, node_modules (vite itself
+# is a devDependency and `vite preview` needs it at runtime), source the API
+# proxies import (server/, src/, build/), and the baked .gev-cache.
+COPY --from=build --chown=node:node /app /app
+
+# Bind to all interfaces, otherwise the published port hits nothing. This does
+# not widen the Host allowlist: IP addresses and localhost are accepted, other
+# names only via GEV_ALLOWED_HOSTS (see build/allowedHosts.js).
+ENV HOST=0.0.0.0
+ENV PORT=4173
+# Deliberately no NODE_OPTIONS: vite preview fits the 1 GB container, and the
+# old --max-old-space-size=4096 heap cap (larger than the container) must be
+# removed from the Railway service env, not carried into the image.
+EXPOSE 4173
+# node:slim has no curl, so probe with Node's built-in fetch. 127.0.0.1 is
+# always on the Host allowlist, and vite preview starts in seconds.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(Number.parseInt(process.env.PORT,10)||4173)+'/').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+# vite preview over the prebuilt bundle, with the same container-gateway
+# trust setup as the dev launcher (see scripts/docker-preview.mjs).
+CMD ["node", "scripts/docker-preview.mjs"]

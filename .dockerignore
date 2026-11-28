@@ -11,6 +11,7 @@ pinokio/ENVIRONMENT
 pinokio/.installed
 .gev-cache
 .gev-logs
+.cache
 qa-artifacts
 qa-shots
 screenshots
