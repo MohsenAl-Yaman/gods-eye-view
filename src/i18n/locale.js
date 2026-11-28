@@ -1,11 +1,19 @@
 // Which locale the page runs in: ?lang= → stored choice → browser languages →
-// English. Only shipped locales are ever selected.
+// Arabic, this deployment's default. Only shipped locales are ever selected.
 
 /** Durable preference key. Matches the repo convention gev:<name>:v1. */
 export const LOCALE_STORAGE_KEY = 'gev:locale:v1';
 
 /** Source language and fallback. */
 export const DEFAULT_LOCALE = 'en';
+
+/**
+ * This deployment's default language: Arabic. resolveLocale falls back to it
+ * when neither ?lang=, a stored choice nor a browser language selects a
+ * shipped locale, so the site opens in Arabic unless the visitor chose
+ * otherwise (the picker stores the choice; ?lang= still overrides).
+ */
+export const SITE_DEFAULT_LOCALE = 'ar';
 
 /** Shipped locales; order does not matter. Adding one: docs/TRANSLATORS.md. */
 export const LOCALES = Object.freeze([
@@ -131,7 +139,7 @@ export function resolveLocale({
     const normalized = normalizeLocale(candidate);
     if (normalized) return normalized;
   }
-  return DEFAULT_LOCALE;
+  return SITE_DEFAULT_LOCALE;
 }
 
 /** Set <html lang> and <html dir>. */

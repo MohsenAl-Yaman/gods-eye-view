@@ -239,7 +239,7 @@ test('a catalog that stalls starts the page in English after the timeout', async
     { lang: 'en', dir: 'ltr' },
   );
   assert.equal(doc.documentElement.hasAttribute('data-locale-pending'), false);
-  assert.equal(page.START_LOCALE_TIMEOUT_MS, 4000);
+  assert.equal(page.START_LOCALE_TIMEOUT_MS, 10000);
 });
 
 test('the page keeps its waiting text hidden until then, logo and title shown', async () => {
@@ -252,7 +252,7 @@ test('the page keeps its waiting text hidden until then, logo and title shown', 
     new URL('../ui/styles/controls.css', import.meta.url),
     'utf8',
   );
-  assert.match(html, /<html lang="en" data-locale-pending>/);
+  assert.match(html, /<html lang="ar" dir="rtl" data-locale-pending>/);
   assert.match(
     css,
     /html\[data-locale-pending\] \[data-i18n\] \{\s*visibility: hidden;/,

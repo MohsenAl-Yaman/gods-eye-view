@@ -76,7 +76,7 @@ test('normalizeLocale folds regional variants and rejects unshipped tags', () =>
   assert.equal(normalizeLocale(undefined), null);
 });
 
-test('resolveLocale: ?lang= wins, then the stored choice, then browser languages, then English', () => {
+test('resolveLocale: ?lang= wins, then the stored choice, then browser languages, then Arabic (the site default)', () => {
   const storage = memoryStorage({ [LOCALE_STORAGE_KEY]: 'ru' });
   assert.equal(
     resolveLocale({
@@ -112,7 +112,7 @@ test('resolveLocale: ?lang= wins, then the stored choice, then browser languages
       storage: memoryStorage(),
       languages: ['ko'],
     }),
-    'en',
+    'ar',
   );
 });
 
@@ -127,7 +127,7 @@ test('a throwing storage never escapes', () => {
   };
   assert.equal(
     resolveLocale({ location: { search: '' }, storage, languages: [] }),
-    'en',
+    'ar',
   );
   assert.equal(writeStoredLocale('ru', storage), false);
 });
