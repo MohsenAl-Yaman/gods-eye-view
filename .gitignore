@@ -13,7 +13,9 @@ screenshots/
 qa-shots/
 output/
 .gev-logs/
-.gev-cache/
+# .gev-cache is committed on purpose: Render's build (npm run build) has no
+# TLE bake step, so the CelesTrak cache ships from the repo and satellites
+# serve from cache instead of depending on a live CelesTrak fetch.
 # Local build output, e.g. rail path packs (scripts/build-rail-paths.mjs).
 .cache/
 # Browser QA gate evidence (screenshots, console and network dumps).
